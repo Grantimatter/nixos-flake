@@ -146,7 +146,21 @@
 
         # wayland
         kdePackages.wayland
+
+        # GTK 3 + WebKit 4.1 for prebuilt Tauri launchers (VODKA)
+        webkitgtk_4_1
+        libsoup_3
       ];
     };
   };
+
+  # nix-ld only provides shared libraries. Prebuilt GTK 3 / WebKit binaries
+  # (Tauri launchers such as VODKA) also look up GSettings schemas, which NixOS
+  # normally injects per application through wrapGAppsHook. Without them GTK
+  # aborts with:
+  #   Settings schema 'org.gtk.Settings.FileChooser' is not installed
+  environment.sessionVariables.XDG_DATA_DIRS = [
+    "${pkgs.gtk3}/share/gsettings-schemas/${pkgs.gtk3.name}"
+    "${pkgs.gsettings-desktop-schemas}/share/gsettings-schemas/${pkgs.gsettings-desktop-schemas.name}"
+  ];
 }

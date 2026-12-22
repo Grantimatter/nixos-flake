@@ -22,13 +22,14 @@ in
 
   catppuccin = {
     enable = true;
+    cache.enable = true;
     cursors.enable = true;
     flavor = catppuccin.flavor;
     accent = catppuccin.accent;
     kvantum.apply = true;
 
     atuin.enable = false;
-    starship.enable = true;
+    starship.enable = false;
     hyprland.enable = false;
   };
 

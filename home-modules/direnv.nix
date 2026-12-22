@@ -1,6 +1,6 @@
 { pkgs, inputs, ... }:
 let
-  pkgs-unstable = import inputs.nixpkgs-unstable { inherit (pkgs) system; };
+  pkgs-unstable = import inputs.nixpkgs-unstable { inherit (pkgs.stdenv.hostPlatform) system; };
 in
 {
   programs.direnv = {
@@ -9,7 +9,6 @@ in
 
     enableBashIntegration = true;
     enableNushellIntegration = true;
-    # enableFishIntegration = true;
     silent = true;
   };
 

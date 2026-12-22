@@ -17,6 +17,15 @@ $env.PATH ++= [($env.CARGO_HOME | path join "bin")]
 def create_left_prompt [] {
   starship prompt --cmd-duration $env.CMD_DURATION_MS $'--status=($env.LAST_EXIT_CODE)'
 }
+
+# Hyprland restarts change the instance signature. Refresh it if we have one.
+if ("HYPRLAND_INSTANCE_SIGNATURE" in $env) {
+    let instances = (hyprctl instances -j | from json)
+    if ($instances | is-not-empty) {
+        $env.HYPRLAND_INSTANCE_SIGNATURE = ($instances | get 0.instance)
+    }
+}
+
 # def create_left_prompt [] {
 #     ^starship prompt --profile vi_insert
 # }

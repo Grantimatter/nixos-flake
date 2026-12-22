@@ -6,8 +6,7 @@ let
 in
 {
   programs.wezterm = {
-    enable = true;
-    enableZshIntegration = true;
+    # enable = true;
     extraConfig = 
       ''
       -- Pull in the wezterm API

@@ -5,6 +5,9 @@
     };
   })
   (_self: super: {
+    soundshow = super.callPackage ./soundshow.nix { };
+  })
+  (_self: super: {
     opencode-monitor = super.python3Packages.buildPythonPackage rec {
       pname = "opencode-monitor";
       version = "1.0.4";

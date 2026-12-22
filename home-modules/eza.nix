@@ -3,9 +3,7 @@
   programs.eza = {
     enable = true;
     enableBashIntegration = true;
-    enableZshIntegration = true;
-    enableFishIntegration = true;
-    # enableNushellIntegration = true;
+    enableNushellIntegration = true;
     icons = "auto";
     git = true;
 

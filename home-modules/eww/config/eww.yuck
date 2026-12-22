@@ -3,15 +3,271 @@
 
 ;; ===== Variables =====
 
-(defpoll workspaces :interval "1s" `eww-workspaces`)
+(defpoll workspaces :interval "1s" :initial "[]" `eww-workspaces`)
 
-(defpoll audio :interval "2s" `eww-audio`)
+(defpoll network
+  :interval "5s"
+  :initial "{\"ssid\":\"\",\"signal\":0,\"connected\":false,\"radio\":\"disabled\",\"connections\":[],\"connections_count\":0,\"networks\":[],\"networks_count\":0}"
+  `eww-network`)
 
-(defpoll wifi :interval "5s" `eww-wifi`)
+(defpoll bluetooth
+  :interval "5s"
+  :initial "{\"powered\":false,\"discovering\":false,\"adapter\":\"\",\"devices\":[],\"device_count\":0}"
+  `eww-bluetooth`)
 
-(defpoll system :interval "5s" `eww-system`)
+(defpoll audio
+  :interval "2s"
+  :initial "{\"default_sink\":\"\",\"sink_name\":\"No output\",\"volume\":0,\"muted\":false,\"sinks\":[],\"default_source\":\"\",\"source_name\":\"No input\",\"source_volume\":0,\"source_muted\":false,\"sources\":[],\"mixer\":[],\"mixer_count\":0}"
+  `eww-audio`)
 
-;; ===== Window =====
+(defpoll system
+  :interval "5s"
+  :initial "{\"cpu\":0,\"memory\":0,\"disk\":0,\"uptime\":\"\"}"
+  `eww-system`)
+
+;; ===== Hover trigger + top dock =====
+
+;; A thin, transparent strip across the top of the screen.  Hovering it opens
+;; the top dock; leaving the dock closes it again.  This window is opened on
+;; session start (see eww-start in default.nix) and stays mapped.
+(defwindow topdock-trigger
+  :monitor 0
+  :stacking "overlay"
+  :exclusive false
+  :focusable "none"
+  :resizable false
+  :wm-ignore true
+  :geometry (geometry
+    :x "0%"
+    :y "0%"
+    :width "100%"
+    :height "6px"
+    :anchor "top center")
+  (eventbox :class "topdock-hotzone"
+            :onhover "eww open topdock"
+            :cursor "pointer"
+    (box :class "topdock-hotzone-line" :orientation "h"))
+)
+
+;; The dock itself.  It is never opened at startup; the trigger opens it.
+(defwindow topdock
+  :monitor 0
+  :stacking "overlay"
+  :exclusive false
+  :focusable "none"
+  :resizable false
+  :wm-ignore true
+  :geometry (geometry
+    :x "0%"
+    :y "6px"
+    :width "100%"
+    :height "380px"
+    :anchor "top center")
+  (eventbox :class "topdock-root"
+            :onhoverlost "eww close topdock"
+    (topdock-container))
+)
+
+(defwidget topdock-container []
+  (box :class "topdock" :orientation "v" :space-evenly false
+       :hexpand true :vexpand true
+    (box :class "traybar" :orientation "h" :space-evenly false
+      (box :class "tray-spacer" :hexpand true)
+      (box :class "tray-actions" :orientation "h" :space-evenly false :spacing 4
+        (button :class { network.connections_count > 0 ? "tray-btn" : "tray-btn off" }
+                :tooltip "Network settings"
+                :onclick "uwsm-app -- ghostty -e nmtui"
+          (label :class "tray-icon" :text "󰤨"))
+        (button :class { bluetooth.powered ? "tray-btn" : "tray-btn off" }
+                :tooltip "Bluetooth settings"
+                :onclick "blueman-manager"
+          (label :class "tray-icon" :text "󰂯"))
+        (button :class { audio.muted ? "tray-btn off" : "tray-btn" }
+                :tooltip "Volume mixer"
+                :onclick "pavucontrol"
+          (label :class "tray-icon" :text "󰕾")))
+      (systray :class "systray" :icon-size 18 :spacing 6))
+    (box :class "topdock-cards" :orientation "h" :space-evenly false :spacing 12
+         :hexpand true
+      (topdock-network)
+      (topdock-bluetooth)
+      (topdock-audio)
+      (topdock-mixer)))
+)
+
+;; Shared card shell.
+(defwidget topdock-tile [icon title ?badge]
+  (box :class "topdock-tile" :orientation "v" :space-evenly false :hexpand true
+    (box :class "tile-header" :orientation "h" :space-evenly false
+      (label :class "tile-icon" :text icon)
+      (label :class "tile-title" :text title)
+      (label :class "tile-badge" :text badge :halign "end" :hexpand true))
+    (children))
+)
+
+;; ===== Network card =====
+
+(defwidget topdock-network []
+  (topdock-tile
+    :icon "󰤨"
+    :title "Network"
+    :badge { network.connections_count > 0 ? "Connected" : "Offline" }
+    (box :class "tile-body" :orientation "v" :space-evenly false
+      (box :orientation "v" :space-evenly false
+        (for conn in { network.connections }
+          (box :class "row" :orientation "h" :space-evenly false
+            (label :class "row-icon" :text { conn.type == "wifi" ? "󰤨" : "󰈀" })
+            (label :class "row-name" :text { conn.connection })
+            (label :class "row-detail" :text { conn.device } :halign "end" :hexpand true))))
+
+      (box :class "row" :orientation "h" :space-evenly false
+        (label :class "row-icon" :text { network.radio == "enabled" ? "󰤨" : "󰤮" })
+        (label :class "row-name"
+               :text { network.radio == "enabled" ? "Wi-Fi radio on" : "Wi-Fi radio off" })
+        (button :class "pill" :onclick "eww-wifi-toggle"
+                :halign "end" :hexpand true
+          (label :text { network.radio == "enabled" ? "Turn off" : "Turn on" })))
+
+      (box :class "row" :orientation "h" :space-evenly false
+            :visible { network.connected }
+        (label :class "row-icon" :text "󰤨")
+        (label :class "row-name" :text { network.ssid })
+        (label :class "row-detail" :text "${network.signal}%"
+               :halign "end" :hexpand true))
+
+      (label :class "subhead" :xalign 0 :text "Available networks")
+      (scroll :class "device-scroll" :vscroll true :hscroll false :vexpand true :height 110
+        (box :orientation "v" :space-evenly false
+          (for net in { network.networks }
+            (button :class "device-row"
+                    :onclick "nmcli device wifi connect '${net.ssid}'"
+              (box :class "row" :orientation "h" :space-evenly false
+                (label :class "row-name" :text { net.ssid } :halign "start")
+                (label :class "row-detail" :text "${net.signal}%"
+                       :halign "end" :hexpand true))))))
+
+      (button :class "pill wide" :onclick "uwsm-app -- ghostty -e nmtui"
+        (label :text "Network settings")))
+))
+
+;; ===== Bluetooth card =====
+
+(defwidget topdock-bluetooth []
+  (topdock-tile
+    :icon "󰂯"
+    :title "Bluetooth"
+    :badge { bluetooth.powered ? "On" : "Off" }
+    (box :class "tile-body" :orientation "v" :space-evenly false
+      (box :class "row" :orientation "h" :space-evenly false
+        (button :class "pill" :onclick "eww-bluetooth-toggle"
+          (label :text { bluetooth.powered ? "Turn off" : "Turn on" }))
+        (button :class "pill" :onclick "eww-bluetooth-scan"
+          (label :text { bluetooth.discovering ? "Scanning..." : "Scan" }))
+        (button :class "pill" :onclick "blueman-manager"
+          (label :text "Settings")))
+
+      (scroll :class "device-scroll" :vscroll true :hscroll false :vexpand true :height 110
+              :visible { bluetooth.powered }
+        (box :orientation "v" :space-evenly false
+          (for dev in { bluetooth.devices }
+            (box :class { dev.connected ? "device-row connected" : "device-row" }
+                 :orientation "h" :space-evenly false
+              (label :class "row-icon" :text { dev.connected ? "󰂱" : "󰂯" })
+              (label :class "row-name" :text { dev.name })
+              (button :class "pill tiny" :halign "end" :hexpand true
+                      :onclick { dev.connected
+                                   ? "eww-bluetooth-disconnect ${dev.mac}"
+                                   : "eww-bluetooth-connect ${dev.mac}" }
+                (label :text { dev.connected ? "Disconnect" : dev.paired ? "Connect" : "Pair" }))))))
+
+      (label :class "muted" :text "Bluetooth is off"
+             :visible { ! bluetooth.powered })))
+)
+
+;; ===== Audio card (default output + default input) =====
+
+(defwidget topdock-audio []
+  (topdock-tile
+    :icon "󰕾"
+    :title "Audio"
+    :badge { audio.muted ? "Muted" : "On" }
+    (box :class "tile-body" :orientation "v" :space-evenly false
+      (label :class "subhead" :xalign 0 :text "Output")
+      (box :class "row" :orientation "h" :space-evenly false
+        (label :class "row-icon" :text { audio.muted ? "󰖁" : "󰕾" })
+        (label :class "row-name" :text { audio.sink_name })
+        (label :class "row-detail" :text "${audio.volume}%"
+               :halign "end" :hexpand true))
+      (box :class "slider-row" :orientation "h" :space-evenly false
+        (scale :class "volume-slider" :value { audio.volume } :min 0 :max 100
+               :round-digits 0
+               :onchange "eww-audio-set-volume {}"
+               :hexpand true)
+        (button :class "pill" :onclick "eww-audio-mute"
+          (label :text { audio.muted ? "Unmute" : "Mute" })))
+      (scroll :class "device-scroll short" :vscroll true :hscroll false :height 56
+        (box :orientation "v" :space-evenly false
+          (for sink in { audio.sinks }
+            (button :class { sink.active ? "device-row active" : "device-row" }
+                    :onclick "eww-audio-set-sink '${sink.name}'"
+              (label :text { sink.description } :halign "start")))))
+
+      (label :class "subhead" :xalign 0 :text "Input")
+      (box :class "row" :orientation "h" :space-evenly false
+        (label :class "row-icon" :text { audio.source_muted ? "󰍭" : "󰍬" })
+        (label :class "row-name" :text { audio.source_name })
+        (label :class "row-detail" :text "${audio.source_volume}%"
+               :halign "end" :hexpand true))
+      (box :class "slider-row" :orientation "h" :space-evenly false
+        (scale :class "volume-slider" :value { audio.source_volume } :min 0 :max 100
+               :round-digits 0
+               :onchange "eww-source-set-volume {}"
+               :hexpand true)
+        (button :class "pill" :onclick "eww-source-mute"
+          (label :text { audio.source_muted ? "Unmute" : "Mute" })))
+      (scroll :class "device-scroll short" :vscroll true :hscroll false :height 56
+        (box :orientation "v" :space-evenly false
+          (for src in { audio.sources }
+            (button :class { src.active ? "device-row active" : "device-row" }
+                    :onclick "eww-audio-set-source '${src.name}'"
+              (label :text { src.description } :halign "start"))))))
+))
+
+;; ===== Volume mixer card =====
+
+(defwidget topdock-mixer []
+  (topdock-tile
+    :icon "󰓃"
+    :title "Volume mixer"
+    :badge { audio.mixer_count == 0 ? "Idle" : "" }
+    (box :class "tile-body" :orientation "v" :space-evenly false
+      (label :class "muted" :text "No active audio streams"
+             :visible { audio.mixer_count == 0 })
+      (scroll :class "device-scroll tall" :vscroll true :hscroll false :vexpand true :height 180
+              :visible { audio.mixer_count > 0 }
+        (box :orientation "v" :space-evenly false
+          (for input in { audio.mixer }
+            (box :class "mixer-row" :orientation "v" :space-evenly false
+              (box :class "row" :orientation "h" :space-evenly false
+                (label :class "row-name" :text { input.app })
+                (label :class "row-detail" :text "${input.volume}%"
+                       :halign "end" :hexpand true))
+              (box :class "slider-row" :orientation "h" :space-evenly false
+                (scale :class "volume-slider" :value { input.volume } :min 0 :max 100
+                       :round-digits 0
+                       :onchange "eww-mixer-set-volume ${input.index} {}"
+                       :hexpand true)
+                (button :class "pill tiny"
+                        :onclick "eww-mixer-mute ${input.index}"
+                  (label :text { input.muted ? "Unmute" : "Mute" })))
+              (label :class "row-detail" :text { input.media }
+                     :visible { input.media != "" }
+                     :xalign 0 :halign "start")))))
+      (button :class "pill wide" :onclick "pavucontrol"
+        (label :text "Open volume mixer")))
+))
+
+;; ===== Old side control center (SUPER + SPACE) =====
 
 (defwindow dock
   :monitor 0
@@ -23,12 +279,9 @@
     :height "100%"
     :anchor "left center")
   :windowtype "popup"
-  :hidden true
   :wm-ignore true
   (dock-container)
 )
-
-;; ===== Main Container =====
 
 (defwidget dock-container []
   (box :class "dock" :orientation "v" :space-evenly false
@@ -49,112 +302,98 @@
   )
 )
 
-;; ===== Dock Header =====
-
 (defwidget dock-header []
   (box :class "dock-header" :orientation "h" :space-evenly false
     (label :class "header-text" :text "Control Center")
     (button :class "close-btn" :onclick "eww close dock"
+            :halign "end" :hexpand true
       (label :text "✕")))
 )
 
-;; ===== Workspace Section =====
-
 (defwidget workspace-section []
   (box :class "section" :orientation "v" :space-evenly false
-    (label :class "section-label" :text "Workspaces")
-    (if workspaces
-      (box :class "workspaces" :orientation "h" :space-evenly true
-        (for ws in workspaces
-          (button :class (if ws.active "ws-btn active" "ws-btn")
-                  :onclick `hyprctl dispatch workspace ${ws.id}`
-            (label :class "ws-label" :text (string ws.id)))))
-      (box :class "workspaces" :orientation "h"
-        (label :class "ws-label" :text "...")))
-  )
+    (label :class "section-label" :xalign 0 :text "Workspaces")
+    (box :class "workspaces" :orientation "h" :space-evenly true
+      (for ws in workspaces
+        (button :class { ws.active ? "ws-btn active" : "ws-btn" }
+                :onclick "hyprctl dispatch workspace ${ws.id}"
+          (label :class "ws-label" :text "${ws.id}")))))
 )
-
-;; ===== Audio Section =====
 
 (defwidget audio-section []
   (box :class "section" :orientation "v" :space-evenly false
-    (label :class "section-label" :text "Audio")
-    (if audio
-      (box :orientation "v" :space-evenly false
-        (box :class "audio-volume" :orientation "h" :space-evenly false
-          (label :class "audio-btn mute-btn"
-                 :onclick "eww-audio-mute"
-                 :text (if audio.muted "🔇" "🔊"))
-          (label :class "volume-text" :text (string audio.volume "%"))
-          (button :class "audio-btn" :onclick "eww-audio-down"
-            (label :text "−"))
-          (button :class "audio-btn" :onclick "eww-audio-up"
-            (label :text "+")))
-        (label :class "sink-label" :text audio.sink_name)
-        (box :class "sink-list" :orientation "v" :space-evenly false
-          (for sink in audio.sinks
-            (button :class "sink-entry"
-                    :onclick `eww-audio-set-sink ${sink.name}`
-              (label :text sink.description :halign "start")))))
-      (label :class "sink-label" :text "Loading..."))
-  )
+    (label :class "section-label" :xalign 0 :text "Audio")
+    (box :orientation "v" :space-evenly false
+      (box :class "audio-volume" :orientation "h" :space-evenly false
+        (label :class "audio-btn mute-btn"
+               :onclick "eww-audio-mute"
+               :text { audio.muted ? "🔇" : "🔊" })
+        (label :class "volume-text" :text "${audio.volume}%")
+        (button :class "audio-btn" :onclick "eww-audio-down"
+          (label :text "−"))
+        (button :class "audio-btn" :onclick "eww-audio-up"
+          (label :text "+")))
+      (label :class "sink-label" :text { audio.sink_name })
+      (box :class "sink-list" :orientation "v" :space-evenly false
+        (for sink in { audio.sinks }
+          (button :class "sink-entry"
+                  :onclick "eww-audio-set-sink '${sink.name}'"
+            (label :text { sink.description } :halign "start"))))))
 )
-
-;; ===== WiFi Section =====
 
 (defwidget wifi-section []
   (box :class "section" :orientation "v" :space-evenly false
-    (label :class "section-label" :text "Network")
-    (if wifi
-      (box :orientation "v" :space-evenly false
-        (box :class "wifi-status" :orientation "h" :space-evenly false
-          (label :class "wifi-icon" :text (if wifi.connected "📶" "📡"))
-          (label :class "wifi-ssid" :text (if wifi.connected wifi.ssid "Disconnected"))
-          (label :class "wifi-signal" :text (if wifi.connected (string wifi.signal "%") "")))
-        (box :class "wifi-actions" :orientation "h" :space-evenly false
-          (button :class "wifi-btn" :onclick "uwsm-app -- ghostty -e nmtui"
-            (label :text "Connect..."))
-          (button :class "wifi-btn" :onclick "eww-wifi-disconnect"
-            (label :text "Disconnect")))
-        (box :class "network-list" :orientation "v" :space-evenly false
-          (for net in wifi.networks
-            (button :class "network-entry"
-                    :onclick `nmcli device wifi connect ${net.ssid}`
-              (box :class "network-row" :orientation "h" :space-evenly false
-                (label :class "net-ssid" :text net.ssid :halign "start")
-                (label :class "net-signal" :text (string net.signal "%") :halign "end"))))))
-      (label :text "Loading..."))
+    (label :class "section-label" :xalign 0 :text "Network")
+    (box :orientation "v" :space-evenly false
+      (box :class "wifi-status" :orientation "h" :space-evenly false
+        (label :class "wifi-icon" :text { network.connected ? "📶" : "📡" })
+        (label :class "wifi-ssid"
+               :text { network.connected ? network.ssid : "Disconnected" })
+        (label :class "wifi-signal"
+               :text { network.connected ? "${network.signal}%" : "" }
+               :halign "end" :hexpand true))
+      (box :class "wifi-actions" :orientation "h" :space-evenly false
+        (button :class "wifi-btn"
+                :onclick "uwsm-app -- ghostty -e nmtui"
+          (label :text "Connect..."))
+        (button :class "wifi-btn" :onclick "eww-wifi-disconnect"
+          (label :text "Disconnect")))
+      (box :class "network-list" :orientation "v" :space-evenly false
+        (for net in { network.networks }
+          (button :class "network-entry"
+                  :onclick "nmcli device wifi connect '${net.ssid}'"
+            (box :class "network-row" :orientation "h" :space-evenly false
+              (label :class "net-ssid" :text { net.ssid } :halign "start")
+              (label :class "net-signal" :text "${net.signal}%"
+                     :halign "end" :hexpand true))))))
   )
 )
-
-;; ===== System Section =====
 
 (defwidget system-section []
   (box :class "section" :orientation "v" :space-evenly false
-    (label :class "section-label" :text "System")
-    (if system
-      (box :orientation "v" :space-evenly false
-        (box :class "sys-row" :orientation "h" :space-evenly false
-          (label :class "sys-icon" :text "🖥")
-          (label :class "sys-label" :text "CPU:")
-          (label :class "sys-value" :text (string system.cpu "%")))
-        (box :class "sys-row" :orientation "h" :space-evenly false
-          (label :class "sys-icon" :text "🫗")
-          (label :class "sys-label" :text "Memory:")
-          (label :class "sys-value" :text (string system.memory "%")))
-        (box :class "sys-row" :orientation "h" :space-evenly false
-          (label :class "sys-icon" :text "💾")
-          (label :class "sys-label" :text "Disk:")
-          (label :class "sys-value" :text (string system.disk "%")))
-        (box :class "sys-row" :orientation "h" :space-evenly false
-          (label :class "sys-icon" :text "🕐")
-          (label :class "sys-label" :text "Uptime:")
-          (label :class "sys-value" :text (string system.uptime))))
-      (label :text "Loading..."))
-  )
+    (label :class "section-label" :xalign 0 :text "System")
+    (box :orientation "v" :space-evenly false
+      (box :class "sys-row" :orientation "h" :space-evenly false
+        (label :class "sys-icon" :text "🖥")
+        (label :class "sys-label" :text "CPU:")
+        (label :class "sys-value" :text "${system.cpu}%"
+               :halign "end" :hexpand true))
+      (box :class "sys-row" :orientation "h" :space-evenly false
+        (label :class "sys-icon" :text "🫗")
+        (label :class "sys-label" :text "Memory:")
+        (label :class "sys-value" :text "${system.memory}%"
+               :halign "end" :hexpand true))
+      (box :class "sys-row" :orientation "h" :space-evenly false
+        (label :class "sys-icon" :text "💾")
+        (label :class "sys-label" :text "Disk:")
+        (label :class "sys-value" :text "${system.disk}%"
+               :halign "end" :hexpand true))
+      (box :class "sys-row" :orientation "h" :space-evenly false
+        (label :class "sys-icon" :text "🕐")
+        (label :class "sys-label" :text "Uptime:")
+        (label :class "sys-value" :text { system.uptime }
+               :halign "end" :hexpand true))))
 )
-
-;; ===== Power Section =====
 
 (defwidget power-section []
   (box :class "power" :orientation "h" :space-evenly true

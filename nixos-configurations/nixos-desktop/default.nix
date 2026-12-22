@@ -6,29 +6,25 @@
   ...
 }:
 let
+  nvidiaDriverFix = import ./nvidia-fix-overlay.nix;
   pkgs-unstable = import inputs.nixpkgs-unstable {
-    inherit (pkgs) system;
+    inherit (pkgs.stdenv.hostPlatform) system;
     config.allowUnfree = true;
+    overlays = [ nvidiaDriverFix ];
   };
 in
 {
   disabledModules = [ "services/misc/n8n.nix" ];
   imports = [
     ./hardware-configuration.nix
-    ./hermes-agent.nix
     ../../nixos-modules/monitoring.nix
     ../../nixos-modules/sops.nix
-    ../../nixos-modules/local-ai.nix
-    ../../nixos-modules/honcho.nix
+    ../../nixos-modules/deluge-vpn.nix
     ../nvidia.nix
     ../nix-ld.nix
     inputs.musnix.nixosModules.musnix
-    inputs.hermes-agent.nixosModules.default
     inputs.eden.nixosModules.default
     (inputs.nixpkgs-unstable + "/nixos/modules/services/misc/n8n.nix")
-    # (inputs.nixpkgs-unstable + "/nixos/pkgs/by-name/n8/n8n/package.nix")
-    # <nixos-unstable/nixos/modules/services/misc/n8n.nix>
-    # "${inputs.nixpkgs-unstable}/nixos/modules/services/misc/n8n.nix"
     # inputs.hytale-launcher.hytale-launcher
     (modulesPath + "/installer/scan/not-detected.nix")
   ];
@@ -41,11 +37,79 @@ in
     nvidiaGpu = true;
   };
 
-  local-ai.enable = true;
+  # WordPress site from /mnt/sdb2/dev/house-party-improv-wp-docker.
+  # Caddy terminates TLS with a Let's Encrypt certificate and proxies to the
+  # WordPress container's published port. See REVERSE-PROXY.md in that repo.
+  services.caddy.virtualHosts."houseparty.grantwiswell.dev" = {
+    extraConfig = ''
+      encode zstd gzip
+      reverse_proxy 127.0.0.1:8080
+    '';
+  };
 
-  services.honcho = {
+  # Resolve the site name locally so it keeps working on this machine when the
+  # router's temporary public port forwarding is removed.
+  networking.hosts."127.0.0.1" = [ "houseparty.grantwiswell.dev" ];
+
+  # Split DNS for tailnet devices: the router has no NAT loopback, so the
+  # public name is unreachable from the home network. Answer the name with the
+  # tailnet IP instead. Add 100.80.40.68 as a restricted nameserver for
+  # houseparty.grantwiswell.dev in the Tailscale admin console (DNS page).
+  services.dnsmasq = {
     enable = true;
-    openrouterApiKeyFile = config.sops.secrets."openrouter-key".path;
+    settings = {
+      interface = "tailscale0";
+      bind-dynamic = true;
+      no-resolv = true;
+      no-hosts = true;
+      cache-size = 1000;
+      server = [ "1.1.1.1" "1.0.0.1" ];
+      address = [ "/houseparty.grantwiswell.dev/100.80.40.68" ];
+    };
+  };
+
+  networking.firewall.interfaces."tailscale0" = {
+    allowedTCPPorts = [ 53 ];
+    allowedUDPPorts = [ 53 ];
+  };
+
+  # Keep Nix build scratch space off the root filesystem. Downloads and final
+  # store paths still go to /nix/store.
+  #
+  # /mnt/sdb2 is NTFS, which exposes world-writable permissions that Nix
+  # rejects for build directories. Use an ext4 image on it instead.
+  fileSystems."/mnt/nix-build" = {
+    device = "/mnt/sdb2/nix-build.img";
+    fsType = "ext4";
+    options = [
+      "loop"
+      "noatime"
+      "x-systemd.requires-mounts-for=/mnt/sdb2"
+    ];
+  };
+
+  nix.settings.build-dir = "/mnt/nix-build";
+
+  systemd.tmpfiles.rules = [
+    "d /mnt/nix-build 0755 root root -"
+
+    # VODKA's Linux launcher shells out to hard-coded FHS paths that NixOS
+    # does not provide. Without them folder selection and the runner check
+    # fail with "No such file or directory (os error 2)":
+    #   /usr/bin/realpath  resolves the chosen game folder (-mz --)
+    #   /bin/bash          runs linux/run.sh and linux/setup.sh
+    #   /usr/bin/xdg-open  opens folders and links
+    #   /usr/bin/nvidia-smi  reports the GPU driver to the launcher
+    "L+ /bin/bash - - - - ${pkgs.bashInteractive}/bin/bash"
+    "L+ /usr/bin/realpath - - - - ${pkgs.coreutils}/bin/realpath"
+    "L+ /usr/bin/xdg-open - - - - ${pkgs.xdg-utils}/bin/xdg-open"
+    "L+ /usr/bin/nvidia-smi - - - - ${config.hardware.nvidia.package.bin}/bin/nvidia-smi"
+  ];
+
+  systemd.services.nix-daemon = {
+    after = [ "mnt-nix-build.mount" ];
+    wants = [ "mnt-nix-build.mount" ];
+    environment.TMPDIR = "/mnt/nix-build";
   };
 
   nixpkgs.config = {
@@ -79,7 +143,7 @@ in
       editor = false;
     };
     loader.timeout = 0;
-    kernelPackages = pkgs.linuxPackages_zen;
+    kernelPackages = pkgs-unstable.linuxPackages_zen;
     kernelParams = [
       "nvidia.NVreg_PreserveVideoMemoryAllocations=1"
       "nvidia.NVreg_TemporaryFilePath=/var/tmp"
@@ -120,13 +184,14 @@ in
 
   hardware.i2c.enable = true;
 
-  fileSystems."/mnt/nvme0n1p2" = {
-    device = "/dev/disk/by-uuid/3A828F16828ED633";
-    fsType = "ntfs-3g";
+  fileSystems."/mnt/ssd-1tb" = {
+    device = "/dev/disk/by-uuid/b05e7b44-655d-45b8-b672-67fe0dd3b251";
+    fsType = "ext4";
     options = [
+      "nofail"
       "rw"
-      "uid=1000"
       "x-gvfs-show"
+      "x-initrd.mount"
     ];
   };
 
@@ -184,9 +249,36 @@ in
     # pass = "/run/secrets/croc";
   };
 
-  services.rustdesk-server = {
-    enable = true;
+  services.flatpak.enable = true;
+
+  # NixOS has no declarative "install these flatpak apps" option, so add the
+  # Flathub remote and install Linux Show Player with a one-shot service.
+  # `--or-update` keeps the app current on later boots; it is a no-op when the
+  # app is already installed and up to date.
+  systemd.services.flatpak-linux-show-player = {
+    description = "Install/update Linux Show Player from Flathub";
+    wantedBy = [ "multi-user.target" ];
+    after = [ "network-online.target" ];
+    wants = [ "network-online.target" ];
+    path = [ pkgs.flatpak ];
+    serviceConfig = {
+      Type = "oneshot";
+      RemainAfterExit = true;
+      # Retry instead of leaving the unit failed when the network is not up yet.
+      Restart = "on-failure";
+      RestartSec = 30;
+    };
+    script = ''
+      flatpak remote-add --system --if-not-exists flathub \
+        https://dl.flathub.org/repo/flathub.flatpakrepo
+      flatpak install --system --noninteractive --or-update flathub \
+        app/org.linuxshowplayer.LinuxShowPlayer/x86_64/stable
+    '';
   };
+
+  # services.rustdesk-server = {
+  #   enable = true;
+  # };
 
   services.openssh = {
     enable = true;
@@ -215,7 +307,7 @@ in
         "workgroup" = "WORKGROUP";
         "server string" = "smbnix";
         "netbios name" = "smbnix";
-        "hosts allow" = "192.168.0. 127.0.0.1 localhost";
+        "hosts allow" = "192.168.0. 192.168.50. 127.0.0.1 localhost";
         "hosts deny" = "0.0.0.0/0";
         "guest account" = "nobody";
         "map to guest" = "bad user";
@@ -264,10 +356,37 @@ in
     #   "8.8.4.4"
     # ];
 
-    firewall.enable = true;
+    firewall = {
+      enable = true;
+      allowedUDPPortRanges = [
+        { from = 2456; to = 2457; }
+      ];
+    };
     firewall.allowPing = true;
     firewall.extraCommands = "iptables -t raw -A OUTPUT -p udp -m udp --dport 137 -j CT --helper netbios-ns";
   };
+  # networking = {
+  #   networkmanager.enable = true;
+
+  #   firewall = {
+  #     allowedTCPPorts = [
+  #       8096  # Jellyfin HTTP
+  #       8920  # Jellyfin HTTPS
+
+  #       # Sunshine
+  #       47984
+  #       47989
+  #       47990
+  #       48010 
+  #     ];
+  #     allowedUDPPortRanges = [
+  #       { from = 47998; to = 48000; }
+  #       { from = 8000; to = 8010; }
+  #     ];
+  #     enable = true;
+  #     allowPing = true;
+  #   };
+  # };
 
   services.jellyfin = {
     enable = true;
@@ -282,6 +401,15 @@ in
   services.deluge = {
     enable = true;
     web.enable = true;
+  };
+
+  # Deluge only talks to the internet through PIA (OpenVPN + uid killswitch).
+  # A live server from PIA's current fleet is chosen at start.
+  delugeVpn = {
+    enable = true;
+    piaRegion = "us_south_west";
+    authFile = config.sops.secrets."pia-openvpn-auth".path;
+    downloadDir = "/mnt/ssd-1tb/GTA VI/Download";
   };
 
   # services.graphite.web = {
@@ -309,6 +437,29 @@ in
   };
 
   systemd.services.NetworkManager-wait-online.enable = false;
+
+  # Cur8 -> Discord shows bot (repo at ~/dev/cur8-discord-bot).
+  # Bun loads ./.env from the working directory and keeps state in ./data.
+  systemd.services.cur8-discord-bot = {
+    description = "Cur8 -> Discord shows bot";
+    wantedBy = [ "multi-user.target" ];
+    after = [ "network-online.target" ];
+    wants = [ "network-online.target" ];
+    serviceConfig = {
+      Type = "simple";
+      User = "grant";
+      Group = "users";
+      WorkingDirectory = "${config.users.users.grant.home}/dev/cur8-discord-bot";
+      Environment = "HOME=${config.users.users.grant.home}";
+      # DISCORD_TOKEN comes from the sops secret; other config is in ./.env.
+      EnvironmentFile = config.sops.secrets."cur8-discord-bot-env".path;
+      ExecStart = "${pkgs.bun}/bin/bun run src/index.ts";
+      Restart = "always";
+      RestartSec = 10;
+      NoNewPrivileges = true;
+      PrivateTmp = true;
+    };
+  };
 
   services.xserver = {
     enable = true;
@@ -372,6 +523,7 @@ in
       qemu
       # jetbrains.rider
       ghidra
+      webkitgtk_4_1
 
       # Downloads
       motrix
@@ -389,6 +541,7 @@ in
       heroic
       cabextract
       mesa-demos
+      moonlight-qt
       steam-rom-manager
       # retroarch-full
       inputs.hytale-launcher.packages.x86_64-linux.hytale-launcher
@@ -415,6 +568,7 @@ in
       tuigreet
       nautilus
       cosmic-files
+      cosmic-player
       cosmic-ext-calculator
       cosmic-settings
       gnome-calculator
@@ -426,8 +580,9 @@ in
       ardour
       # sfizz # VST Piano
       sfizz-ui
+      # darktable # Lightroom alternative
       coppwr
-      audacity
+      # audacity
       guitarix
       yabridge
       yabridgectl
@@ -448,9 +603,13 @@ in
       affine
       signal-desktop
       telegram-desktop
+      google-chrome
+      android-tools
 
       # Printers (yay)
       naps2
+      glabels-qt
+      cups-dymo
 
       # Automation
       # n8n
@@ -461,17 +620,21 @@ in
       with pkgs-unstable;
       [
         # AI
-        nvtopPackages.nvidia  # GPU monitoring (nvidia + other vendors)
         # graphite # Graphic Design
+        audacity
+        nvtop
 
         shadps4
         shadps4-qtlauncher
+
+        vintagestory
+
+        fluxer-bin # FOSS Discord alternative.
       ]
     )
   );
 
   programs = {
-    # android-tools.enable= true;
     eden.enable = true;
     eden.enableCache = true;
     steam.enable = true;

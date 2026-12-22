@@ -1,6 +1,10 @@
 { inputs, catppuccin, pkgs, osConfig, ...}:
 
 let
+  pkgs-unstable = import inputs.nixpkgs-unstable {
+    inherit (pkgs.stdenv.hostPlatform) system;
+    config.allowUnfree = true;
+  };
   cursor_theme = "catppuccin-${catppuccin.flavor}-${catppuccin.accent}-cursors";
   cursor_size = 32;
   wallpaper = builtins.fetchurl {
@@ -35,11 +39,31 @@ let
       esac
     done < <(stdbuf -oL evtest "$DEVICE" 2>/dev/null)
   '';
+
+  # hyprlock needs a 4K EGL surface. A game using nearly all VRAM (GTA VI was
+  # at ~10.4/12 GB) makes that allocation fail with EGL_BAD_ALLOC, leaving the
+  # session on a black/stuck lock screen. Skip auto-lock with a notification
+  # when free VRAM is too low; the user can quit the game and lock manually.
+  hyprlockGuard = pkgs.writeShellScript "hyprlock-guard" ''
+    set -euo pipefail
+    export PATH="${pkgs.coreutils}/bin:${pkgs.libnotify}/bin:/run/current-system/sw/bin:/run/wrappers/bin:$PATH"
+
+    if command -v nvidia-smi >/dev/null 2>&1; then
+      free_vram="$(nvidia-smi --query-gpu=memory.free --format=csv,noheader,nounits 2>/dev/null | head -n1 | tr -d '[:space:]' || true)"
+      if [[ "$free_vram" =~ ^[0-9]+$ ]] && [ "$free_vram" -lt 512 ]; then
+        notify-send -u critical -a hyprlock "Auto-lock skipped" \
+          "GPU VRAM is low (''${free_vram} MiB free). Quit the game or lock manually." 2>/dev/null || true
+        exit 0
+      fi
+    fi
+
+    exec ${pkgs-unstable.hyprlock}/bin/hyprlock
+  '';
 in
 {
   imports = [
     # inputs.vicinae.homeManagerModules.default
-    ./wired.nix
+    ./notifications.nix
   ];
 
   wayland.windowManager.hyprland.enable = true;
@@ -81,334 +105,31 @@ in
   };
 
   # Hyprland Config
-  
-  wayland.windowManager.hyprland.importantPrefixes = [
-    "$"
-    "bezier"
-    "name"
-    "source"
-  ];
-  
-  wayland.windowManager.hyprland.settings = {
-    "$terminal" = "uwsm-app -- ghostty -e zellij -l welcome";
-    "$shell" = "${defaultUserShell}";
-    "$fileManager" = "uwsm-app -- cosmic-files";
-    "$menu" = "uwsm-app -- vicinae toggle";
+  wayland.windowManager.hyprland = {
+    configType = "lua";
 
-    "$mod" = "SUPER";
-    "$shiftmod" = "SUPER_SHIFT";
-
-    "plugin:dynamic-cursors" = {
-      mode = "tilt";
-      rotate = {
-        length = 16;
-      };
-      tilt = {
-        limit = 5000;
-        function = "negative_quadratic";
-      };
-      stretch = {
-        limit = 3000;
-        function = "quadratic";
-      };
-      shake = {
-        enabled = true;
-        nearest = true;
-        effects = true;
-        base = 4.0;
-      };
-      hyprcursor = {
-        enabled = true;
-        resolution = -1;
-        fallback = "default";
-      };
-    };
-
-    plugin = "${pkgs.hyprlandPlugins.hy3}/lib/libhy3.so";
-
-    "plugin:hy3" = {
-      no_gaps_when_only = 1;
-    };
-
-    debug = {
-      full_cm_proto = true;
-    };
-
-    # windowrulev2 = [
-    #   "unset,class:^(UnrealEditor)$,title:^\w*$"
-    #   "noinitialfocus,class:^(UnrealEditor)$,title:^\w*$"
-    #   "noanim,class:^(UnrealEditor)$,title:^\w*$"
-    #   "suppressevent maximize, class:.*"
-    #   "tag +term, class:.*ghostty"
-    #   "tag +term, class:.*wezterm"
-    #   "tag +floating, class:.*Calculator"
-    #   "tag +floating, title:.*clipse"
-    #   "tag +floating, class:.*pwvucontrol"
-    #   "tag +floating, title:.*\(Bitwarden Password Manager\).*"
-    #   "tag +floating, class:.*SimpleScan"
-    #   "tag +floating, title:^(Save As)"
-    #   "tag +floating, class:naps2"
-    #   "opacity 0.95 override 0.9 override, tag:term"
-    #   "opacity 0.95 override 0.9 override, tag:opac"
-
-    #   "float, tag:floating*"
-    #   "size 622 652, title:.*clipse"
-    #   "stayfocused, title:.*clipse"
-    #   "opacity 0.8 override 0.75 override, title:.*clipse"
-    # ];
-
-    windowrule = [
-      "border_size 0, match:fullscreen 1"
-      "border_size 0, match:fullscreen 0"
-    ];
-
-    monitor = [
-      "DP-3, highres@highrr, 0x0, 1, vrr, 1, bitdepth, 10"
-      # "DP-2, highres@highrr, auto, 1, vrr, 1, bitdepth, 10"
-      "HDMI-A-1, 3840x2160@119.88, auto, 2, bitdepth, 10, mirror, DP-2"
-      # ", highres@highrr, auto, 1"
-    ];
-
-    bind = [
-      "$mod, F, fullscreen, 1"
-      ", F11, fullscreen, 0"
-      "$mod, Q, exec, $terminal"
-      "$mod, C, hy3:killactive,"
-      "$shiftmod, L, exec, uwsm stop"
-      "$mod, E, exec, $fileManager"
-      "$shiftmod, F, togglefloating,"
-      "$mod, R, exec, $menu"
-      "$mod+CTRL, V, exec, uwsm-app -- vicinae vicinae://extensions/vicinae/clipboard/history"
-      "$mod+CTRL, E, exec, uwsm-app -- vicinae vicinae://extensions/vicinae/vicinae/search-emojis"
-      "$shiftmod, V, exec, uwsm-app -- pwvucontrol"
-      "$mod, B, exec, systemctl --user restart wireplumber"
-      "$mod, tab, hy3:togglefocuslayer"
-      "$mod, P, exec, uwsm-app -- hyprpicker -a"
-      "Control_L&Shift_L, M, sendshortcut, Ctrl_Shift, M,class:^(vesktop)"
-
-      "$mod, H, hy3:makegroup, h"
-      "$mod, V, hy3:makegroup, v"
-      "$mod, Z, hy3:makegroup, tab"
-
-      "$shiftmod, S, exec, uwsm-app -- hyprshot -m region --clipboard-only"
-      "$shiftmod, W, exec, uwsm-app -- hyprshot -m window --clipboard-only"
-      "$shiftmod, M, exec, uwsm-app -- hyprshot -m output --clipboard-only"
-      
-      # Move focus with mod + NEIO
-      "ALT, N, hy3:movefocus, l"
-      "ALT, O, hy3:movefocus, r"
-      "ALT, I, hy3:movefocus, u"
-      "ALT, E, hy3:movefocus, d"
-      # Move focus with mod + arrow keys
-      "$mod, left, hy3:movefocus, l"
-      "$mod, right, hy3:movefocus, r"
-      "$mod, up, hy3:movefocus, u"
-      "$mod, down, hy3:movefocus, d"
-
-      # Move windows with NEIO
-      "ALTCTRL, N, hy3:movewindow, l, once"
-      "ALTCTRL, O, hy3:movewindow, r, once"
-      "ALTCTRL, I, hy3:movewindow, u, once"
-      "ALTCTRL, E, hy3:movewindow, d, once"
-
-      # Move Monitors
-      "ALTSHIFT, 1, hy3:movewindow, mon:0"
-      "ALTSHIFT, 2, hy3:movewindow, mon:1"
-
-      # Toggle Horizontal / Vertical Split
-      "$mod, T, layoutmsg, togglesplit"
-
-      # Resize windows
-      "ALT, L, resizeactive, -200 0"
-      "ALT, apostrophe, resizeactive, 200 0"
-      "ALT, U, resizeactive, 0 -100"
-      "ALT, Y, resizeactive, 0 100"
-
-      "$mod, U, workspace, previous"
-    ]
-    ++ (
-      # Workspaces
-      # Binds $mod + [shift +] {1..9} to [move to] workspace {1..9}
-      builtins.concatLists (builtins.genList (i:
-        let ws = i + 1;
-        in [
-          "$mod, code:1${toString i}, workspace, ${toString ws}"
-          "$mod SHIFT, code:1${toString i}, hy3:movetoworkspace, ${toString ws}"
-        ]
-      )
-      9)
-    );
-
-    bindm = [
-      "$mod, mouse:272, movewindow"
-      "$mod, mouse:273, resizewindow"
-    ];
-
-    exec-once = [
-      "${controllerDoubletap}"
-      "uwsm-app -- hyprpaper"
-      "uwsm-app -- vicinae server -d"
-      # "uwsm-app -- clipse -listen"
-      # "systemctl --user start clipse.service"
-      # "systemctl --user enable --now clipse.service"
-      "systemctl --user start hyprpolkitagent"
-      "systemctl --user enable --now hypridle.service"
-      "walker --gapplication-service"
-      "dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP"
-      "dbus-update-activation-environment --systemd --all"
-      "systemctl --user import-environment WAYLAND_DISPLAY XDG_CURRENT_DESKTOP QT_QPA_PLATFORMTHEME"
-    ];
-
-    cursor = {
-      no_hardware_cursors = 1;
-    };
-
-    env = [
-      "MOZ_ENABLE_WAYLAND,1"
-
-      # Electron
-      "NIXOS_OZONE_WL,1"
-      "ELECTRON_OZONE_PLATFORM_HINT,wayland"
-      "ELECTRON_ENABLE_WAYLAND,1"
-
-      # Toolkit env
-      "SDL_VIDEODRIVER,wayland"
-      "GDK_BACKEND,wayland,x11"
-      # "GDK_THEME,${theme_name}"
-      "CLUTTER_BACKEND,wayland"
-      "QT_QPA_PLATFORM,wayland-egl"
-
-      # XDG env
-      "XDG_CURRENT_DESKTOP,Hyprland"
-      "XDG_SESSION_TYPE,wayland"
-      "XDG_SESSION_DESKTOP,Hyprland"
-      
-      # Nvidia env
-      "GBM_BACKEND,nvidia-drm"
-      "__GLX_VENDOR_LIBRARY_NAME,nvidia"
-      "LIBVA_DRIVER_NAME,nvidia"
-      "__GL_GSYNC_ALLOWED,1"
-      "__GL_VRR_ALLOWED,1"
-      "NVD_BACKEND,direct"
-
-      # Theme
-      "HYPRCURSOR_THEME,${cursor_theme}"
-      "HYPRCURSOR_SIZE,${toString(cursor_size)}"
-      "XCURSOR_THEME,${cursor_theme}"
-      
-      # Scaling
-      "GDK_SCALE,1"
-      "GDK_DPI_SCALE,1"
-      "QT_SCALE_FACTOR,1.25"
-      "QT_AUTO_SCREEN_SCALE_FACTOR,0"
-      "XCURSOR_SIZE,${toString(cursor_size)}"
-      "XDG_SCALE_FACTOR,1"
-
-      # # Extra
-      # "_JAVA_AWT_WM_NONREPARENTING=1"
-      # "WLR_NO_HARDWARE_CURSORS,1"
-      # "__NV_PRIME_RENDER_OFFLOAD,1"
-      # "__VK_LAYER_NV_optimus,NVIDIA_only"
-      # "PROTON_ENABLE_NGX_UPDATER,1"
-      "WLR_DRM_NO_ATOMIC,1"
-      # "WLR_USE_LIBINPUT,1"
-      # "__GL_MaxFramesAllowed,1"
-      # "WLR_RENDERER_ALLOW_SOFTWARE,1"
-      
-      # Fixes Hytale Launcher
-      "WEBKIT_DISABLE_DMABUF_RENDERER,1"
-    ];
-
-    general = {
-      gaps_in = 0;
-      gaps_out = 0;
-      border_size = 2;
-      # "col.active_border" = "\$${catppuccin.accent} \$${catppuccin.secondary} 45deg";
-      "col.inactive_border" = "rgba(595959aa)";
-
-      allow_tearing = true;
-      layout = "hy3";
-    };
-
-    input = {
-      sensitivity = 0.5;
-      accel_profile = "flat";
-    };
-
-    xwayland = {
-      force_zero_scaling = true;
-      use_nearest_neighbor = false;
-    };
-
-    opengl = {
-      nvidia_anti_flicker = true;
-    };
-
-    render = {
-      direct_scanout = 2;
-      cm_auto_hdr = 1;
-    };
-    
-    decoration = {
-      rounding = 0;
-      dim_inactive = true;
-      dim_strength = 0.05;
-      shadow = {
-        enabled = true;
-        range = 4;
-        render_power = 3;
-      };
-      blur = {
-        enabled = true;
-        size = 8;
-        passes = 2;
-        ignore_opacity = true;
-        xray = false;
-        new_optimizations = true;
-        noise = 0.03;
-        contrast = 1.0;
-      };
-    };
-
-    dwindle = {
-      # pseudotile = 0;
-      force_split = 2;
-      preserve_split = 1;
-      default_split_ratio = 1.3;
-    };
-
-    master = {
-      new_on_top = false;
-      orientation = "top";
-      mfact = 0.6;
-    };
-
-    misc = {
-      # vfr = true;
-      vrr = 1;
-      animate_manual_resizes = true;
-      force_default_wallpaper = 0;
-    };
-
-    animations = {
-      enabled = true;
-
-      bezier = "myBezier, 0.05, 0.9, 0.1, 1.05";
-      animation = [
-        "windows, 1, 7, myBezier"
-        "windowsOut, 1, 7, myBezier, popin 80%"
-        "border, 1, 10, myBezier"
-        "borderangle, 1, 8, myBezier"
-        "fade, 1, 7, myBezier"
-        "workspaces, 1, 6, myBezier"
-      ];
-    };
+    extraConfig = /* lua */ ''
+      -- Values injected by Nix for the Lua config in ./hyprland.lua.
+      local nix = {
+        shell = "${defaultUserShell}";
+        hy3_plugin = "${pkgs.hyprlandPlugins.hy3}/lib/libhy3.so";
+        cursor_theme = "${cursor_theme}";
+        cursor_size = "${toString cursor_size}";
+        controller_doubletap = "${controllerDoubletap}";
+      }
+    '' + builtins.readFile ./hyprland.lua;
   };
 
   # Wallpaper
   home.file.".local/share/wallpapers/wallpaper".source = "${wallpaper}";
 
-  programs.hyprlock.enable = true;
+  programs.hyprlock = {
+    enable = true;
+    # 0.9.5 crashes when an output is hotplugged while the session is locked
+    # (e.g. KVM/monitor input switch), leaving Hyprland stuck on the
+    # "lockdead" screen. 0.9.7 contains the output/session-lock surface fixes.
+    package = pkgs-unstable.hyprlock;
+  };
 
   gtk = {
     enable = true;
@@ -419,15 +140,15 @@ in
   services.hyprpaper = {
     enable = true;
     settings = {
-      preload = [
-        "${wallpaper}"
-      ];
-
-      wallpaper = [
-        ",${wallpaper}"
-      ];
-
       splash = false;
+      wallpaper = [
+        {
+          # hyprpaper requires the monitor key first in each wallpaper block.
+          # "*" applies to every output (empty strings are dropped by Hyprlang).
+          monitor = "*";
+          path = "${wallpaper}";
+        }
+      ];
     };
   };
 
@@ -435,7 +156,11 @@ in
     enable = true;
     settings = {
         general = {
-          lock_cmd = "pidof hyprlock || hyprlock";       # avoid starting multiple hyprlock instances.
+          # The hypridle unit's PATH is pinned to the system hyprlock 0.9.5,
+          # which crashes on output hotplug. Use the absolute 0.9.7 path and a
+          # guard that refuses to lock when VRAM is too low to render the lock
+          # surface. "pidof" avoids starting multiple hyprlock instances.
+          lock_cmd = "pidof hyprlock || ${hyprlockGuard}";
           # before_sleep_cmd = "loginctl lock-session";    # lock before suspend.
           # after_sleep_cmd = "hyprctl dispatch dpms on"; # to avoid having to press a key twice to turn on the display.
         };

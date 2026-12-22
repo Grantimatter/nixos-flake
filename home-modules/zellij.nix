@@ -1,16 +1,13 @@
 { osConfig, inputs, pkgs, ... }:
 let
   inherit (osConfig.users) defaultUserShell;
-  pkgs-unstable = import inputs.nixpkgs-unstable { inherit (pkgs) system; };
+  pkgs-unstable = import inputs.nixpkgs-unstable { inherit (pkgs.stdenv.hostPlatform) system; };
 in
 {
   programs.zellij = {
     enable = true;
     package = pkgs-unstable.zellij;
-    # enableZshIntegration = true;
     enableBashIntegration = true;
-    # enableFishIntegration = true;
-    # exitShellOnExit = true;
     attachExistingSession = true;
 
     layouts.minimal.layout._children = [
