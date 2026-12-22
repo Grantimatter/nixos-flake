@@ -22,7 +22,6 @@
 }
 
 .close-btn {
-  margin-left: auto;
   padding: 4px 8px;
   border-radius: 6px;
   background-color: #313244;
@@ -41,7 +40,6 @@
   font-size: 11px;
   font-weight: bold;
   color: #a6adc8;
-  text-transform: uppercase;
   letter-spacing: 1px;
   padding: 4px 0;
 }
@@ -149,7 +147,6 @@
 
 .wifi-signal {
   color: #6c7086;
-  margin-left: auto;
 }
 
 .wifi-actions {
@@ -212,7 +209,6 @@
 .sys-value {
   color: #fab387;
   font-weight: bold;
-  margin-left: auto;
 }
 
 /* Power */
@@ -239,4 +235,225 @@
 
 .power-btn.warn:hover {
   background-color: #45475a;
+}
+
+/* ===== Top dock (hover control center) ===== */
+
+.topdock-hotzone {
+  background-color: transparent;
+}
+
+.topdock-hotzone:hover {
+  background-color: #89b4fa;
+}
+
+.topdock-hotzone-line {
+  min-height: 6px;
+}
+
+.topdock-root {
+  background-color: transparent;
+}
+
+.topdock {
+  background-color: #1e1e2e;
+  border-bottom: 2px solid #313244;
+  padding: 14px 18px;
+}
+
+.topdock-cards {
+  background-color: transparent;
+}
+
+.topdock-tile {
+  background-color: #181825;
+  border: 1px solid #313244;
+  border-radius: 10px;
+  padding: 12px;
+  min-width: 260px;
+}
+
+.tile-header {
+  margin-bottom: 6px;
+}
+
+.tile-icon {
+  color: #89b4fa;
+  font-size: 16px;
+  min-width: 22px;
+}
+
+.tile-title {
+  color: #cdd6f4;
+  font-weight: bold;
+  font-size: 14px;
+}
+
+.tile-badge {
+  color: #6c7086;
+  font-size: 11px;
+}
+
+.subhead {
+  color: #a6adc8;
+  font-size: 11px;
+  font-weight: bold;
+  letter-spacing: 1px;
+  margin-top: 8px;
+  margin-bottom: 2px;
+}
+
+.row {
+  min-height: 22px;
+  margin: 1px 0;
+}
+
+.row-icon {
+  color: #89b4fa;
+  min-width: 22px;
+  font-size: 14px;
+}
+
+.row-name {
+  color: #cdd6f4;
+}
+
+.row-detail {
+  color: #6c7086;
+  font-size: 12px;
+}
+
+.pill {
+  background-color: #313244;
+  border-radius: 6px;
+  padding: 3px 10px;
+  color: #cdd6f4;
+  font-size: 12px;
+}
+
+.pill:hover {
+  background-color: #45475a;
+}
+
+.pill.wide {
+  margin-top: 8px;
+}
+
+.pill.tiny {
+  padding: 2px 8px;
+  font-size: 11px;
+}
+
+.device-row {
+  background-color: transparent;
+  border-radius: 5px;
+  padding: 3px 6px;
+  margin: 1px 0;
+}
+
+.device-row:hover {
+  background-color: #313244;
+}
+
+.device-row.active {
+  background-color: #89b4fa;
+}
+
+.device-row.active label {
+  color: #1e1e2e;
+}
+
+.device-row.connected {
+  border-left: 2px solid #a6e3a1;
+}
+
+.device-scroll {
+  min-height: 120px;
+}
+
+.device-scroll.short {
+  min-height: 64px;
+}
+
+.device-scroll.tall {
+  min-height: 0;
+}
+
+.mixer-row {
+  background-color: #11111b;
+  border-radius: 6px;
+  padding: 6px 8px;
+  margin: 3px 0;
+}
+
+.muted {
+  color: #6c7086;
+  font-size: 12px;
+  margin-top: 8px;
+}
+
+/* Tray row inside the dock */
+
+.traybar {
+  margin-bottom: 10px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid #313244;
+}
+
+.tray-actions {
+  background-color: transparent;
+}
+
+.tray-btn {
+  background-color: transparent;
+  border-radius: 6px;
+  padding: 3px 7px;
+}
+
+.tray-btn:hover {
+  background-color: #313244;
+}
+
+.tray-icon {
+  color: #89b4fa;
+  font-size: 16px;
+}
+
+.tray-btn.off .tray-icon {
+  color: #585b70;
+}
+
+.systray {
+  min-height: 22px;
+}
+
+/* Volume sliders */
+
+.slider-row {
+  margin: 2px 0 4px 0;
+}
+
+.volume-slider {
+  min-height: 20px;
+  margin-right: 8px;
+}
+
+.volume-slider trough {
+  min-height: 6px;
+  border-radius: 4px;
+  background-color: #313244;
+}
+
+.volume-slider highlight {
+  min-height: 6px;
+  border-radius: 4px;
+  background-color: #89b4fa;
+}
+
+.volume-slider slider {
+  min-width: 12px;
+  min-height: 12px;
+  margin: -4px;
+  border-radius: 50%;
+  background-color: #cdd6f4;
 }

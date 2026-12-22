@@ -1,4 +1,4 @@
-{ inputs, modulesPath, catppuccin, pkgs, ... }:
+{ inputs, modulesPath, catppuccin, pkgs, lib, ... }:
 {
   time.timeZone = "US/Central";
   i18n.defaultLocale = "en_US.UTF-8";
@@ -24,7 +24,6 @@
       # Hyprland
       hyprpolkitagent
       hyprshot
-      kitty
       egl-wayland
       hyprpaper
       hyprcursor
@@ -35,7 +34,6 @@
 
       # Core
       bash
-      zsh
       nushell
       nnn
       coreutils
@@ -45,6 +43,8 @@
 
       # Media
       emulsion # Image Viewer
+      mpv
+      celluloid
 
       # Audio
       libbs2b
@@ -94,6 +94,7 @@
   };
 
   catppuccin.enable = true;
+  catppuccin.cache.enable = true;
   catppuccin.flavor = catppuccin.flavor;
   catppuccin.accent = catppuccin.accent;
   catppuccin.sddm.enable = false;
@@ -110,6 +111,7 @@
 
   networking = {
     networkmanager.enable = true;
+    networkmanager.wifi.powersave = false;
 
     firewall = {
       allowedTCPPorts = [
@@ -174,6 +176,10 @@
   system = {
     stateVersion = "23.11";
 
+    activationScripts.restartVicinae = lib.stringAfter [ "users" ] ''
+      runuser -u grant -- env XDG_RUNTIME_DIR="/run/user/$(id -u grant)" ${pkgs.systemd}/bin/systemctl --user restart vicinae.service || true
+    '';
+
     autoUpgrade = {
       enable = true;
       flake = inputs.self.outPath;
@@ -211,8 +217,6 @@
 
   programs = {
     dconf.enable = true;
-    zsh.enable = true;
-    fish.enable = true;
     hyprland.enable = true;
     hyprland.withUWSM = true;
     gamemode.enable = true;
@@ -238,6 +242,10 @@
   # programs.hyprlock.settings = {
     
   # };
+
+  # hyprlock is installed by home-manager; give it a PAM service so it can
+  # authenticate directly instead of falling back to the su helper.
+  security.pam.services.hyprlock = { };
 
   environment.sessionVariables.NIXOS_OZONE_WL = "1";
 }

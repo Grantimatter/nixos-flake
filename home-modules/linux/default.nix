@@ -1,9 +1,17 @@
-{ pkgs, ...}:
+{ pkgs, inputs, ...}:
+let
+  pkgs-unstable = import inputs.nixpkgs-unstable {
+    inherit (pkgs.stdenv.hostPlatform) system;
+    # config.allowUnfree = true;
+    # overlays = import ../pkgs/default.nix;
+  };
+in
 {
   programs.onlyoffice.enable = true;
 
   programs.vesktop = {
     enable = true;
+    package = pkgs-unstable.vesktop;
   };
 
   programs.obsidian.enable = true;

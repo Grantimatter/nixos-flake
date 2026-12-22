@@ -8,7 +8,14 @@
   imports = [ inputs.wired.homeManagerModules.default ];
   systemd.user.services.wired.Unit.ConditionEnvironment = "DISPLAY";
   services.wired = {
-    enable = true;  
+    enable = true;
+    # Use the daemon from the pinned `wired` flake input instead of nixpkgs'
+    # 0.10.6.  The nixpkgs build still uses `override_redirect` on XWayland,
+    # which stops the notification windows from receiving mouse events, so the
+    # action buttons (e.g. bluetooth pair Confirm/Deny) cannot be clicked.
+    # Fixed upstream in 53fd365 ("On XWayland, don't use override_redirect
+    # because it stops us from grabbing mouse events.").
+    package = inputs.wired.packages.${pkgs.stdenv.hostPlatform.system}.default;
     config = ./config/wired.ron;
   };
   

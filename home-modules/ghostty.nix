@@ -3,8 +3,6 @@
   programs.ghostty = {
     enable = true;
     enableBashIntegration = true;
-    enableFishIntegration = true;
-    enableZshIntegration = true;
     settings = {
       font-family = "FiraCode Nerd Font Mono";
       keybind = [

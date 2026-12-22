@@ -1,6 +1,6 @@
-{ pkgs, inputs, ... }:
+{ config, pkgs, inputs, ... }:
 let
-  pkgs-unstable = import inputs.nixpkgs-unstable { inherit (pkgs) system; config.allowUnfree = true; };
+  pkgs-unstable = import inputs.nixpkgs-unstable { inherit (pkgs.stdenv.hostPlatform) system; config.allowUnfree = true; };
 in
 {
   home.packages =
@@ -17,7 +17,8 @@ in
       wget
       zip
       unzip
-      croc
+      croc     # Send and receive files over the network
+      caligula # Disk Imager
 
       erdtree
       bottom
@@ -30,6 +31,10 @@ in
       sd
       dust
       duf
+
+      # Network Diagnostics
+      iw
+      iperf3
 
       jaq
       tailspin # Commented due to build error
@@ -51,10 +56,23 @@ in
   programs = {
     atuin = {
       enable = true;
+      daemon.enable = true;
+      package = pkgs-unstable.atuin;
+      
       enableBashIntegration = true;
-      enableZshIntegration = true;
-      enableFishIntegration = true;
-      # enableNushellIntegration = true;
+      enableNushellIntegration = true;
+      settings = {
+        style = "full";
+        inline_height = 0;
+        filter_mode = "session-preload";
+        filter_mode_shell_up_key_binding = "session-preload";
+        pty_proxy.enabled = true;
+        output = {
+          enabled = true;
+          max_output_size = "1MB";
+          max_disk_usage = "500MB";
+        };
+      };
     };
 
     bat.enable = true;
@@ -68,8 +86,6 @@ in
 
     carapace = {
       enable = true;
-      enableZshIntegration = true;
-      enableFishIntegration = true;
       enableNushellIntegration = true;
     };
 
@@ -100,14 +116,11 @@ in
       enable = true;
       enableBashIntegration = true;
       enableZshIntegration = true;
-      enableFishIntegration = true;
     };
 
     starship = {
       enable = true;
       enableBashIntegration = true;
-      enableFishIntegration = true;
-      enableZshIntegration = true;
       enableNushellIntegration = true;
     };
 
@@ -115,28 +128,34 @@ in
       enable = true;
       activeTheme = "catppuccin-mocha";
       enableBashIntegration = true;
-      enableFishIntegration = true;
-      enableZshIntegration = true;
     };
 
     vicinae = {
       enable = true;
       systemd.enable = true;
+      settings = {
+        providers = {
+          files = {
+            preferences = {
+              excludedIndexingPaths = [
+                "${config.home.homeDirectory}/.local/share/Steam"
+              ];
+            };
+          };
+        };
+      };
     };
 
     yazi = {
       enable = true;
+      shellWrapperName = "y";
       enableBashIntegration = true;
-      enableZshIntegration = true;
-      enableFishIntegration = true;
       enableNushellIntegration = true;
     };
 
     zoxide = {
       enable = true;
       enableBashIntegration = true;
-      enableZshIntegration = true;
-      enableFishIntegration = true;
       enableNushellIntegration = true;
     };
   };

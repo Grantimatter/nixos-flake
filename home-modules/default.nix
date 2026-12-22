@@ -1,6 +1,6 @@
 { ezModules, config, lib, pkgs, inputs, ... }:
 let
-  pkgs-unstable = import inputs.nixpkgs-unstable { inherit (pkgs) system; config.allowUnfree = true; };
+  pkgs-unstable = import inputs.nixpkgs-unstable { inherit (pkgs.stdenv.hostPlatform) system; config.allowUnfree = true; };
 in
 {
   imports = lib.attrValues {
@@ -12,12 +12,12 @@ in
       eza
       nushell
       ghostty
-      rio
-      zsh
-      fish
-      kitty
+      # rio
+      # zsh
       xdg
-      linux
+      # `linux` is imported automatically by ez-configs for Linux hosts;
+      # importing it here too defines every option in it twice.
+      # linux
       eww
       hyprland
       themes
@@ -34,17 +34,6 @@ in
       pkgs.zettlr
     ];
 
-    # activation.installOpencodeHoncho = lib.hm.dag.entryAfter ["writeBoundary"] ''
-    #   if ! grep -q "@honcho-ai/opencode-honcho" "$HOME/.config/opencode/opencode.json" 2>/dev/null; then
-    #     echo "home-manager: installing opencode honcho plugin..."
-    #     OPENCODE="$HOME/.nix-profile/bin/opencode"
-    #     if [ -x "$OPENCODE" ]; then
-    #       "$OPENCODE" plugin "@honcho-ai/opencode-honcho" --global 2>&1 || echo "home-manager: opencode plugin install failed (will retry next switch)"
-    #     else
-    #       echo "home-manager: opencode not found at $OPENCODE, skipping"
-    #     fi
-    #   fi
-    # '';
   };
 
 

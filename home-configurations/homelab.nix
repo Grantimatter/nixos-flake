@@ -14,8 +14,4 @@
       user.email = "grantwiswell@proton.me";
     };
   };
-
-  programs.zsh = {
-    enable = true;
-  };
 }

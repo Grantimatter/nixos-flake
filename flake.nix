@@ -22,7 +22,6 @@
       url = "github:nixos/nixos-hardware";
     };
 
-
     # Community Inputs
     flake-parts = {
       url = "github:hercules-ci/flake-parts";
@@ -72,7 +71,12 @@
       inputs.home-manager.follows = "home-manager";
     };
 
-    hermes-agent.url = "github:NousResearch/hermes-agent";
+    opencode-v2 = {
+      url = "github:anomalyco/opencode/v2.0.21";
+      inputs.nixpkgs.follows = "opencode-v2-nixpkgs";
+    };
+
+    opencode-v2-nixpkgs.url = "github:NixOS/nixpkgs/3181085bfd08663b6b9e60bc7a8395c2aaa741bd";
   };
 
   outputs =

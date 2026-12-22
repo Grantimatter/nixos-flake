@@ -11,19 +11,40 @@ let
         hyprctl workspaces -j | ${jq}/bin/jq "map({id: .id, name: .name, windows: .windows, active: (.id == $active)})"
       '')
       (writeShellScriptBin "eww-audio" ''
-        default_sink=$(${pulseaudio}/bin/pactl info 2>/dev/null | ${gnugrep}/bin/grep "Default Sink" | cut -d: -f2 | xargs)
-        sink_name=$(${pulseaudio}/bin/pactl list sinks 2>/dev/null | ${gnugrep}/bin/grep -A10 "Name: $default_sink" | ${gnugrep}/bin/grep "Description:" | head -1 | cut -d: -f2 | xargs)
-        volume_output=$(${pulseaudio}/bin/pactl get-sink-volume "$default_sink" 2>/dev/null)
-        volume=$(echo "$volume_output" | ${gnugrep}/bin/grep "front-left:" | awk '{print $5}' | tr -d '%')
-        muted=$(${pulseaudio}/bin/pactl get-sink-mute "$default_sink" 2>/dev/null | ${gnugrep}/bin/grep -q "yes" && echo "true" || echo "false")
-        sinks=$(${pulseaudio}/bin/pactl list sinks 2>/dev/null | ${gnugrep}/bin/grep -B20 "^Name:" | ${gnugrep}/bin/grep -E "^(Name:|Description:)" | paste - - | sed 's/Name: //;s/Description: //' | while read name desc; do echo "$name|$desc"; done | ${jq}/bin/jq -R -s 'split("\n") | map(select(length > 0) | split("|") | {name: .[0], description: .[1]})')
+        info=$(${pulseaudio}/bin/pactl -f json info 2>/dev/null || echo '{}')
+        sinks=$(${pulseaudio}/bin/pactl -f json list sinks 2>/dev/null || echo '[]')
+        sources=$(${pulseaudio}/bin/pactl -f json list sources 2>/dev/null || echo '[]')
+        inputs=$(${pulseaudio}/bin/pactl -f json list sink-inputs 2>/dev/null || echo '[]')
         ${jq}/bin/jq -nc \
-          --arg default_sink "$default_sink" \
-          --arg sink_name "$sink_name" \
-          --argjson volume "''${volume:-0}" \
-          --argjson muted "$muted" \
+          --argjson info "$info" \
           --argjson sinks "$sinks" \
-          '{default_sink: $default_sink, sink_name: $sink_name, volume: $volume, muted: $muted, sinks: $sinks}'
+          --argjson sources "$sources" \
+          --argjson inputs "$inputs" '
+            def vol: (try ([.volume[]? | .value_percent | rtrimstr("%") | tonumber] | max) // 0);
+            ($info.default_sink_name // "") as $dsink |
+            ($info.default_source_name // "") as $dsrc |
+            ($sinks[]? | select(.name == $dsink)) as $sink |
+            ($sources[]? | select(.name == $dsrc)) as $src |
+            {
+              default_sink: $dsink,
+              sink_name: ($sink.description // "No output"),
+              volume: ($sink | vol),
+              muted: ($sink.mute // false),
+              sinks: [$sinks[]? | {name: .name, description: .description, active: (.name == $dsink)}],
+              default_source: $dsrc,
+              source_name: ($src.description // "No input"),
+              source_volume: ($src | vol),
+              source_muted: ($src.mute // false),
+              sources: [$sources[]? | select(.name | endswith(".monitor") | not) | {name: .name, description: .description, active: (.name == $dsrc)}],
+              mixer: [$inputs[]? | {
+                index: .index,
+                app: (.properties["application.name"] // .properties["media.name"] // "Application"),
+                media: (if (.properties["media.name"] // "") == "(null)" then "" else (.properties["media.name"] // "") end),
+                volume: vol,
+                muted: (.mute // false)
+              }],
+              mixer_count: ($inputs | length)
+            }'
       '')
       (writeShellScriptBin "eww-audio-up" ''
         ${pulseaudio}/bin/pactl set-sink-volume @DEFAULT_SINK@ +5%
@@ -37,18 +58,108 @@ let
       (writeShellScriptBin "eww-audio-set-sink" ''
         ${pulseaudio}/bin/pactl set-default-sink "$1"
       '')
-      (writeShellScriptBin "eww-wifi" ''
-        ssid=$(${networkmanager}/bin/nmcli -t -f active,ssid device wifi list 2>/dev/null | ${gnugrep}/bin/grep "^yes" | cut -d: -f2)
-        signal=$(${networkmanager}/bin/nmcli -t -f active,signal device wifi list 2>/dev/null | ${gnugrep}/bin/grep "^yes" | cut -d: -f2)
+      (writeShellScriptBin "eww-audio-set-source" ''
+        ${pulseaudio}/bin/pactl set-default-source "$1"
+      '')
+      (writeShellScriptBin "eww-audio-set-volume" ''
+        value=$(printf '%.0f' "$1")
+        ${pulseaudio}/bin/pactl set-sink-volume @DEFAULT_SINK@ "$value%"
+      '')
+      (writeShellScriptBin "eww-source-set-volume" ''
+        value=$(printf '%.0f' "$1")
+        ${pulseaudio}/bin/pactl set-source-volume @DEFAULT_SOURCE@ "$value%"
+      '')
+      (writeShellScriptBin "eww-source-up" ''
+        ${pulseaudio}/bin/pactl set-source-volume @DEFAULT_SOURCE@ +5%
+      '')
+      (writeShellScriptBin "eww-source-down" ''
+        ${pulseaudio}/bin/pactl set-source-volume @DEFAULT_SOURCE@ -5%
+      '')
+      (writeShellScriptBin "eww-source-mute" ''
+        ${pulseaudio}/bin/pactl set-source-mute @DEFAULT_SOURCE@ toggle
+      '')
+      (writeShellScriptBin "eww-mixer-volume" ''
+        ${pulseaudio}/bin/pactl set-sink-input-volume "$1" "$2"
+      '')
+      (writeShellScriptBin "eww-mixer-set-volume" ''
+        value=$(printf '%.0f' "$2")
+        ${pulseaudio}/bin/pactl set-sink-input-volume "$1" "$value%"
+      '')
+      (writeShellScriptBin "eww-mixer-mute" ''
+        ${pulseaudio}/bin/pactl set-sink-input-mute "$1" toggle
+      '')
+      (writeShellScriptBin "eww-network" ''
+        ssid=$(${networkmanager}/bin/nmcli -t -f active,ssid device wifi list 2>/dev/null | ${gnugrep}/bin/grep "^yes" | cut -d: -f2 | head -1)
+        signal=$(${networkmanager}/bin/nmcli -t -f active,signal device wifi list 2>/dev/null | ${gnugrep}/bin/grep "^yes" | cut -d: -f2 | head -1)
         connected=false
-        [ -n "$ssid" ] && connected=true
-        networks=$(${networkmanager}/bin/nmcli -t -f ssid,signal,bars,security device wifi list 2>/dev/null | head -10 | ${jq}/bin/jq -R -s 'split("\n") | map(select(length > 0) | split(":") | {ssid: .[0], signal: (.[1]|tonumber), bars: .[2], security: .[3]})')
+        [ -n "''${ssid:-}" ] && connected=true
+        radio=$(${networkmanager}/bin/nmcli radio wifi 2>/dev/null || echo "disabled")
+        connections=$(${networkmanager}/bin/nmcli -t -f DEVICE,TYPE,STATE,CONNECTION device status 2>/dev/null \
+          | ${gnugrep}/bin/grep -E ':(ethernet|wifi):connected' \
+          | ${jq}/bin/jq -R -s 'split("\n") | map(select(length > 0) | split(":") | {device: .[0], type: .[1], connection: (.[3] // "")})')
+        networks=$(${networkmanager}/bin/nmcli -t -f ssid,signal,bars,security device wifi list 2>/dev/null \
+          | head -20 \
+          | ${jq}/bin/jq -R -s 'split("\n") | map(select(length > 0) | split(":") | {ssid: .[0], signal: (.[1]|tonumber), bars: .[2], security: .[3]}) | map(select(.ssid != "")) | sort_by(-.signal) | unique_by(.ssid)')
         ${jq}/bin/jq -nc \
           --arg ssid "''${ssid:-}" \
           --argjson signal "''${signal:-0}" \
           --argjson connected "$connected" \
+          --arg radio "$radio" \
+          --argjson connections "$connections" \
           --argjson networks "$networks" \
-          '{ssid: $ssid, signal: $signal, connected: $connected, networks: $networks}'
+          '{ssid: $ssid, signal: $signal, connected: $connected, radio: $radio, connections: $connections, connections_count: ($connections | length), networks: $networks, networks_count: ($networks | length)}'
+      '')
+      (writeShellScriptBin "eww-wifi-toggle" ''
+        if [ "$(${networkmanager}/bin/nmcli radio wifi 2>/dev/null)" = "enabled" ]; then
+          ${networkmanager}/bin/nmcli radio wifi off
+        else
+          ${networkmanager}/bin/nmcli radio wifi on
+        fi
+      '')
+      (writeShellScriptBin "eww-bluetooth" ''
+        show=$(${bluez}/bin/bluetoothctl show 2>/dev/null || true)
+        powered=false
+        printf '%s\n' "$show" | ${gnugrep}/bin/grep -q 'Powered: yes' && powered=true
+        discovering=false
+        printf '%s\n' "$show" | ${gnugrep}/bin/grep -q 'Discovering: yes' && discovering=true
+        adapter=$(printf '%s\n' "$show" | ${gnugrep}/bin/grep -m1 '^Controller' | awk '{print $2}')
+        connected=$(${bluez}/bin/bluetoothctl devices Connected 2>/dev/null | awk '{print $2}' || true)
+        paired=$(${bluez}/bin/bluetoothctl devices Paired 2>/dev/null | awk '{print $2}' || true)
+        devices=$(${bluez}/bin/bluetoothctl devices 2>/dev/null | while read -r _ mac name; do
+          [ -n "''${mac:-}" ] || continue
+          is_connected=false
+          is_paired=false
+          case " $(printf '%s' "$connected" | tr '\n' ' ') " in *" $mac "*) is_connected=true ;; esac
+          case " $(printf '%s' "$paired" | tr '\n' ' ') " in *" $mac "*) is_paired=true ;; esac
+          ${jq}/bin/jq -nc \
+            --arg mac "$mac" \
+            --arg name "''${name:-$mac}" \
+            --argjson connected "$is_connected" \
+            --argjson paired "$is_paired" \
+            '{mac: $mac, name: $name, connected: $connected, paired: $paired}'
+        done | ${jq}/bin/jq -s 'sort_by([(if .connected then 0 else 1 end), .name])')
+        ${jq}/bin/jq -nc \
+          --argjson powered "$powered" \
+          --argjson discovering "$discovering" \
+          --arg adapter "''${adapter:-}" \
+          --argjson devices "$devices" \
+          '{powered: $powered, discovering: $discovering, adapter: $adapter, devices: $devices, device_count: ($devices | length)}'
+      '')
+      (writeShellScriptBin "eww-bluetooth-toggle" ''
+        if ${bluez}/bin/bluetoothctl show 2>/dev/null | ${gnugrep}/bin/grep -q 'Powered: yes'; then
+          ${bluez}/bin/bluetoothctl power off
+        else
+          ${bluez}/bin/bluetoothctl power on
+        fi
+      '')
+      (writeShellScriptBin "eww-bluetooth-connect" ''
+        exec ${bluez}/bin/bluetoothctl connect "$1"
+      '')
+      (writeShellScriptBin "eww-bluetooth-disconnect" ''
+        exec ${bluez}/bin/bluetoothctl disconnect "$1"
+      '')
+      (writeShellScriptBin "eww-bluetooth-scan" ''
+        ${bluez}/bin/bluetoothctl --timeout 12 scan on >/dev/null 2>&1 || true
       '')
       (writeShellScriptBin "eww-system" ''
         cpu=$(awk '/^cpu / {total=$2+$3+$4+$5+$6+$7+$8; idle=$5; printf "%.0f", (total-idle)/total*100}' /proc/stat)
@@ -75,8 +186,28 @@ let
       '')
     ];
   };
+
+  ewwDockToggle = pkgs.writeShellScriptBin "eww-dock-toggle" ''
+    # Match the exact window name: `active-windows` would also match the
+    # always-mapped `topdock-trigger` when grepping for "dock".
+    if ! ${ewwPkg}/bin/eww list-windows 2>/dev/null | ${pkgs.gnugrep}/bin/grep -qx "dock"; then
+      ${ewwPkg}/bin/eww open dock 2>/dev/null
+    else
+      ${ewwPkg}/bin/eww close dock 2>/dev/null
+    fi
+  '';
+
+  ewwStart = pkgs.writeShellScriptBin "eww-start" ''
+    ${ewwPkg}/bin/eww daemon 2>/dev/null || true
+    for _ in $(seq 1 50); do
+      ${ewwPkg}/bin/eww ping >/dev/null 2>&1 && break
+      sleep 0.1
+    done
+    # The hot-corner/hot-edge trigger must stay mapped for hover to work.
+    ${ewwPkg}/bin/eww open topdock-trigger >/dev/null 2>&1 || true
+  '';
 in {
-  home.packages = with pkgs; [ ewwScripts jq ];
+  home.packages = with pkgs; [ ewwScripts jq ewwStart ];
 
   programs.eww = {
     enable = true;
@@ -86,18 +217,28 @@ in {
   xdg.configFile."eww".recursive = true;
 
   wayland.windowManager.hyprland.settings = {
-    exec-once = lib.mkAfter [
-      "${ewwPkg}/bin/eww daemon"
+    on = lib.mkAfter [
+      {
+        _args = [
+          "hyprland.start"
+          (lib.generators.mkLuaInline ''
+            function()
+              hl.exec_cmd("${ewwStart}/bin/eww-start")
+            end
+          '')
+        ];
+      }
     ];
 
     bind = lib.mkAfter [
-      "$mod, SPACE, exec, ${pkgs.writeShellScriptBin "eww-dock-toggle" ''
-        if ! ${ewwPkg}/bin/eww active-windows 2>/dev/null | ${pkgs.gnugrep}/bin/grep -q "dock"; then
-          ${ewwPkg}/bin/eww open dock 2>/dev/null
-        else
-          ${ewwPkg}/bin/eww close dock 2>/dev/null
-        fi
-      ''}/bin/eww-dock-toggle"
+      {
+        _args = [
+          "SUPER + SPACE"
+          (lib.generators.mkLuaInline ''
+            hl.dsp.exec_cmd("${ewwDockToggle}/bin/eww-dock-toggle")
+          '')
+        ];
+      }
     ];
   };
 }
